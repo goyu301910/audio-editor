@@ -1,0 +1,625 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black">
+  <meta name="apple-mobile-web-app-title" content="AudioEdit">
+  <title>Audio Editor</title>
+  <link rel="manifest" href="manifest.json">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --bg: #0f0f14; --surface: #1a1a24; --card: #252535;
+      --accent: #22d3ee; --accent2: #67e8f9;
+      --text: #f0f0f8; --muted: #6666aa; --border: #2d2d44;
+      --danger: #f87171; --ok: #4ade80;
+    }
+    html, body { height: 100%; background: var(--bg); color: var(--text); font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; -webkit-tap-highlight-color: transparent; }
+    #app { display: flex; flex-direction: column; height: 100dvh; height: 100vh; max-width: 600px; margin: 0 auto; overflow: hidden; }
+
+    /* Header */
+    header { padding: 16px 16px 10px; padding-top: max(16px, env(safe-area-inset-top, 16px)); flex-shrink: 0; display: flex; align-items: center; gap: 12px; border-bottom: 1px solid var(--border); }
+    .app-title { font-size: 20px; font-weight: 800; background: linear-gradient(135deg, var(--accent2), #818cf8); -webkit-background-clip: text; -webkit-text-fill-color: transparent; background-clip: text; flex: 1; }
+    .open-btn { background: var(--accent); color: #000; border: none; border-radius: 20px; padding: 8px 16px; font-size: 13px; font-weight: 700; cursor: pointer; flex-shrink: 0; }
+    .open-btn:active { opacity: .75; }
+
+    /* File info */
+    #file-info { padding: 10px 16px; background: var(--surface); border-bottom: 1px solid var(--border); flex-shrink: 0; display: none; }
+    .file-name { font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-bottom: 2px; }
+    .file-meta { font-size: 11px; color: var(--muted); }
+
+    /* Drop zone */
+    #drop-zone { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; color: var(--muted); padding: 40px; border: 2px dashed var(--border); margin: 16px; border-radius: 20px; cursor: pointer; transition: border-color .2s, background .2s; }
+    #drop-zone.drag-over { border-color: var(--accent); background: rgba(34,211,238,.05); }
+    #drop-zone .dz-icon { font-size: 56px; }
+    #drop-zone p { font-size: 14px; text-align: center; line-height: 1.6; }
+
+    /* Editor main */
+    #editor-main { flex: 1; display: flex; flex-direction: column; overflow: hidden; }
+
+    /* Waveform / progress area */
+    #progress-area { padding: 16px; flex-shrink: 0; }
+    .wave-wrap { position: relative; height: 80px; background: var(--card); border-radius: 12px; overflow: hidden; cursor: pointer; margin-bottom: 8px; }
+    #waveform { width: 100%; height: 100%; display: block; }
+    #playhead { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--accent); pointer-events: none; left: 0%; }
+    .chapter-marker { position: absolute; top: 0; bottom: 0; width: 2px; pointer-events: none; }
+    .time-row { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; padding: 0 2px; }
+
+    /* Transport */
+    #transport { display: flex; align-items: center; justify-content: center; gap: 12px; padding: 4px 16px 12px; flex-shrink: 0; }
+    .t-btn { background: var(--card); border: 1px solid var(--border); color: var(--text); border-radius: 12px; padding: 10px 14px; font-size: 14px; font-weight: 600; cursor: pointer; line-height: 1; }
+    .t-btn:active { opacity: .6; }
+    #btn-play-pause { background: var(--accent); color: #000; border-color: var(--accent); width: 52px; height: 52px; border-radius: 50%; font-size: 20px; display: flex; align-items: center; justify-content: center; }
+    #btn-mark { background: var(--accent); color: #000; font-size: 13px; font-weight: 700; padding: 10px 18px; border-color: var(--accent); }
+    .cur-time-display { font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--accent2); min-width: 70px; text-align: center; }
+
+    /* Trim controls */
+    #trim-area { padding: 0 16px 10px; flex-shrink: 0; display: flex; gap: 10px; align-items: center; }
+    #trim-area label { font-size: 11px; color: var(--muted); }
+    .trim-input { background: var(--card); border: 1px solid var(--border); border-radius: 8px; color: var(--text); padding: 6px 10px; font-size: 13px; width: 90px; outline: none; font-family: monospace; }
+    .trim-input:focus { border-color: var(--accent); }
+    .trim-btn { background: none; border: 1px solid var(--border); color: var(--muted); border-radius: 8px; padding: 6px 12px; font-size: 12px; cursor: pointer; }
+    .trim-btn:active { opacity: .6; }
+
+    /* Chapter list */
+    #chapter-section { flex: 1; overflow: hidden; display: flex; flex-direction: column; }
+    .section-header { padding: 8px 16px; display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+    .section-title { font-size: 13px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: 1px; flex: 1; }
+    .small-btn { background: none; border: 1px solid var(--border); color: var(--text); border-radius: 8px; padding: 5px 10px; font-size: 12px; cursor: pointer; }
+    .small-btn:active { opacity: .6; }
+
+    #chapter-list { flex: 1; overflow-y: auto; padding: 0 8px; -webkit-overflow-scrolling: touch; }
+    .chapter-row { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 12px; background: var(--card); margin-bottom: 6px; }
+    .ch-num { font-size: 12px; color: var(--muted); min-width: 20px; text-align: right; }
+    .ch-time { font-size: 12px; color: var(--accent2); font-variant-numeric: tabular-nums; min-width: 60px; cursor: pointer; }
+    .ch-time:hover { text-decoration: underline; }
+    .ch-name { flex: 1; background: none; border: none; color: var(--text); font-size: 14px; outline: none; min-width: 0; }
+    .ch-name::placeholder { color: var(--muted); }
+    .ch-dur { font-size: 11px; color: var(--muted); min-width: 44px; text-align: right; }
+    .ch-play { background: none; border: none; color: var(--accent); font-size: 16px; cursor: pointer; padding: 2px 4px; }
+    .ch-play:active { opacity: .5; }
+    .ch-del { background: none; border: none; color: var(--muted); font-size: 14px; cursor: pointer; padding: 2px 6px; }
+    .ch-del:active { color: var(--danger); }
+    .empty-ch { padding: 24px 16px; text-align: center; color: var(--muted); font-size: 13px; line-height: 1.7; }
+
+    /* Export */
+    #export-bar { padding: 12px 16px; padding-bottom: max(12px, env(safe-area-inset-bottom, 12px)); border-top: 1px solid var(--border); flex-shrink: 0; display: flex; gap: 10px; }
+    #export-btn { flex: 1; background: linear-gradient(135deg, var(--accent), #818cf8); color: #000; border: none; border-radius: 14px; padding: 14px; font-size: 15px; font-weight: 700; cursor: pointer; }
+    #export-btn:disabled { opacity: .4; cursor: not-allowed; }
+    #export-btn:not(:disabled):active { opacity: .8; }
+    #split-export-btn { background: var(--card); border: 1px solid var(--border); color: var(--text); border-radius: 14px; padding: 14px 16px; font-size: 13px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+    #split-export-btn:disabled { opacity: .4; cursor: not-allowed; }
+
+    /* Toast */
+    #toast { position: fixed; bottom: 80px; left: 50%; transform: translateX(-50%); background: var(--ok); color: #000; padding: 10px 20px; border-radius: 20px; font-size: 14px; font-weight: 700; z-index: 999; opacity: 0; transition: opacity .3s; pointer-events: none; white-space: nowrap; }
+    #toast.show { opacity: 1; }
+
+    /* Colors for chapter markers */
+    .colors { --c0:#f87171;--c1:#fb923c;--c2:#facc15;--c3:#4ade80;--c4:#22d3ee;--c5:#818cf8;--c6:#e879f9;--c7:#f43f5e; }
+    ::-webkit-scrollbar { width: 3px; }
+    ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+  </style>
+</head>
+<body>
+<div id="app" class="colors">
+  <header>
+    <span class="app-title">✂️ Audio Editor</span>
+    <button class="open-btn" id="btn-open">ファイルを開く</button>
+    <input type="file" id="file-input" accept="audio/*,video/*" hidden>
+  </header>
+
+  <!-- Drop zone (shown when no file loaded) -->
+  <div id="drop-zone">
+    <div class="dz-icon">🎵</div>
+    <p>音声ファイルをドロップ<br>またはボタンで開く<br><span style="font-size:12px;opacity:.6;">MP3 / M4A / WAV / MP4 など</span></p>
+  </div>
+
+  <!-- Editor (shown when file loaded) -->
+  <div id="editor-main" style="display:none">
+    <div id="file-info">
+      <div class="file-name" id="fname"></div>
+      <div class="file-meta" id="fmeta"></div>
+    </div>
+
+    <div id="progress-area">
+      <div class="wave-wrap" id="wave-wrap">
+        <canvas id="waveform"></canvas>
+        <div id="playhead"></div>
+      </div>
+      <div class="time-row">
+        <span id="disp-cur">0:00</span>
+        <span id="disp-dur">—</span>
+      </div>
+    </div>
+
+    <div id="transport">
+      <button class="t-btn" id="btn-back">−10s</button>
+      <button class="t-btn" id="btn-play-pause">▶</button>
+      <button class="t-btn" id="btn-fwd">+10s</button>
+      <span class="cur-time-display" id="cur-time-big">0:00.0</span>
+      <button class="t-btn" id="btn-mark">⊕ マーク</button>
+    </div>
+
+    <div id="trim-area">
+      <label>開始カット</label>
+      <input type="text" class="trim-input" id="trim-start" placeholder="0:00.0">
+      <label>終了カット</label>
+      <input type="text" class="trim-input" id="trim-end" placeholder="終了">
+      <button class="trim-btn" id="btn-apply-trim">適用</button>
+    </div>
+
+    <div id="chapter-section">
+      <div class="section-header">
+        <span class="section-title">チャプター (<span id="ch-count">0</span>)</span>
+        <button class="small-btn" id="btn-clear-ch">全削除</button>
+        <button class="small-btn" id="btn-auto-name">自動命名</button>
+      </div>
+      <div id="chapter-list">
+        <div class="empty-ch" id="ch-empty">再生しながら「マーク」ボタンで<br>チャプターの開始点を追加してください</div>
+      </div>
+    </div>
+
+    <div id="export-bar">
+      <button id="export-btn" disabled>Music Playerに追加</button>
+      <button id="split-export-btn" disabled>分割保存</button>
+    </div>
+  </div>
+</div>
+<div id="toast"></div>
+
+<audio id="audio" preload="auto"></audio>
+
+<script>
+// ===== DB (shared with music-pwa) =====
+const DB_NAME = 'MusicDB_v2';
+
+function openDB() {
+  return new Promise((res, rej) => {
+    const r = indexedDB.open(DB_NAME, 2);
+    r.onupgradeneeded = e => {
+      const db = e.target.result;
+      ['tracks','blobs','covers','playlists'].forEach(s => {
+        if (!db.objectStoreNames.contains(s))
+          db.createObjectStore(s, { keyPath: 'id', autoIncrement: true });
+      });
+    };
+    r.onsuccess = e => res(e.target.result);
+    r.onerror = e => rej(e.target.error);
+  });
+}
+
+async function dbGetNextOrder() {
+  const db = await openDB();
+  return new Promise((res, rej) => {
+    const r = db.transaction('tracks','readonly').objectStore('tracks').getAll();
+    r.onsuccess = e => res(e.target.result.length);
+    r.onerror = e => rej(e.target.error);
+  });
+}
+
+// Save shared blob + chapter tracks
+async function dbExportChapters(fileName, fileType, fileSize, audioData, chapters) {
+  const db = await openDB();
+  const orderBase = await dbGetNextOrder();
+  return new Promise((res, rej) => {
+    const tx = db.transaction(['tracks','blobs'], 'readwrite');
+    let blobId = null;
+
+    // Save blob once with a special key using timestamps
+    const blobKey = Date.now();
+
+    chapters.forEach((ch, i) => {
+      const meta = {
+        name: ch.name || `${fileName} - Track ${i+1}`,
+        artist: '',
+        type: fileType,
+        size: fileSize,
+        order: orderBase + i,
+        hasCover: false,
+        blobKey,
+        startTime: ch.start,
+        endTime: ch.end
+      };
+      const req = tx.objectStore('tracks').add(meta);
+      if (i === 0) req.onsuccess = () => {};
+    });
+
+    tx.objectStore('blobs').put({ id: blobKey, data: audioData });
+    tx.oncomplete = () => res(chapters.length);
+    tx.onerror = e => rej(e.target.error);
+  });
+}
+
+// Save split files as individual tracks
+async function dbExportSplit(chapters, audioCtx, sourceBuffer, fileName, fileType) {
+  const db = await openDB();
+  const orderBase = await dbGetNextOrder();
+  let saved = 0;
+
+  for (let i = 0; i < chapters.length; i++) {
+    const ch = chapters[i];
+    const start = ch.start;
+    const end = ch.end || sourceBuffer.duration;
+    const duration = end - start;
+    const sr = sourceBuffer.sampleRate;
+    const startSample = Math.floor(start * sr);
+    const numSamples = Math.floor(duration * sr);
+
+    const buf = audioCtx.createBuffer(sourceBuffer.numberOfChannels, numSamples, sr);
+    for (let c = 0; c < sourceBuffer.numberOfChannels; c++) {
+      buf.getChannelData(c).set(sourceBuffer.getChannelData(c).subarray(startSample, startSample + numSamples));
+    }
+
+    const wavData = bufferToWav(buf);
+    const name = ch.name || `${fileName} - Track ${i+1}`;
+
+    await new Promise((res, rej) => {
+      const tx = db.transaction(['tracks','blobs'], 'readwrite');
+      const req = tx.objectStore('tracks').add({
+        name, artist: '', type: 'audio/wav', size: wavData.byteLength,
+        order: orderBase + i, hasCover: false
+      });
+      req.onsuccess = () => tx.objectStore('blobs').put({ id: req.result, data: wavData });
+      tx.oncomplete = () => { saved++; res(); };
+      tx.onerror = e => rej(e.target.error);
+    });
+  }
+  return saved;
+}
+
+// WAV encoder
+function bufferToWav(buffer) {
+  const numCh = buffer.numberOfChannels;
+  const sr = buffer.sampleRate;
+  const numSamples = buffer.length;
+  const byteRate = sr * numCh * 2;
+  const dataSize = numSamples * numCh * 2;
+  const wav = new ArrayBuffer(44 + dataSize);
+  const view = new DataView(wav);
+  const write = (off, str) => { for (let i = 0; i < str.length; i++) view.setUint8(off + i, str.charCodeAt(i)); };
+  write(0, 'RIFF'); view.setUint32(4, 36 + dataSize, true);
+  write(8, 'WAVE'); write(12, 'fmt ');
+  view.setUint32(16, 16, true); view.setUint16(20, 1, true);
+  view.setUint16(22, numCh, true); view.setUint32(24, sr, true);
+  view.setUint32(28, byteRate, true); view.setUint16(32, numCh * 2, true);
+  view.setUint16(34, 16, true); write(36, 'data');
+  view.setUint32(40, dataSize, true);
+  let offset = 44;
+  for (let i = 0; i < numSamples; i++) {
+    for (let c = 0; c < numCh; c++) {
+      const s = Math.max(-1, Math.min(1, buffer.getChannelData(c)[i]));
+      view.setInt16(offset, s < 0 ? s * 32768 : s * 32767, true);
+      offset += 2;
+    }
+  }
+  return wav;
+}
+
+// ===== STATE =====
+let audioFile = null;
+let audioData = null;
+let audioBuffer = null;
+let audioCtx = null;
+let chapters = []; // { start, end, name }
+let trimStart = 0;
+let trimEnd = null;
+let chapterPlayIdx = -1; // which chapter is being previewed
+const audio = document.getElementById('audio');
+const COLORS = ['#f87171','#fb923c','#facc15','#4ade80','#22d3ee','#818cf8','#e879f9','#f43f5e'];
+
+// ===== HELPERS =====
+function fmt(s, decimal = false) {
+  if (s == null || isNaN(s) || !isFinite(s)) return '0:00';
+  const neg = s < 0; s = Math.abs(s);
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const sec = s % 60;
+  const sStr = decimal ? sec.toFixed(1).padStart(4, '0') : String(Math.floor(sec)).padStart(2, '0');
+  if (h > 0) return `${neg?'-':''}${h}:${String(m).padStart(2,'0')}:${sStr}`;
+  return `${neg?'-':''}${m}:${sStr}`;
+}
+
+function parseTime(str) {
+  const parts = str.split(':').map(Number);
+  if (parts.length === 3) return parts[0]*3600 + parts[1]*60 + parts[2];
+  if (parts.length === 2) return parts[0]*60 + parts[1];
+  return parts[0] || 0;
+}
+
+function fmtSize(b) {
+  return b >= 1048576 ? `${(b/1048576).toFixed(1)} MB` : `${(b/1024).toFixed(0)} KB`;
+}
+
+function toast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  setTimeout(() => el.classList.remove('show'), 2500);
+}
+
+// ===== WAVEFORM =====
+async function drawWaveform(arrayBuffer) {
+  const canvas = document.getElementById('waveform');
+  const wrap = document.getElementById('wave-wrap');
+  canvas.width = wrap.clientWidth;
+  canvas.height = wrap.clientHeight;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#252535';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  try {
+    audioBuffer = await audioCtx.decodeAudioData(arrayBuffer.slice(0));
+  } catch {
+    // Too large or unsupported: just draw empty
+    ctx.fillStyle = '#3d3d50';
+    ctx.fillRect(0, canvas.height*0.4, canvas.width, canvas.height*0.2);
+    return;
+  }
+  const data = audioBuffer.getChannelData(0);
+  const step = Math.ceil(data.length / canvas.width);
+  const mid = canvas.height / 2;
+  ctx.strokeStyle = '#a78bfa';
+  ctx.lineWidth = 1;
+  for (let x = 0; x < canvas.width; x++) {
+    let min = 0, max = 0;
+    for (let i = 0; i < step; i++) {
+      const v = data[x * step + i] || 0;
+      if (v < min) min = v;
+      if (v > max) max = v;
+    }
+    const yMin = mid + min * mid * 0.9;
+    const yMax = mid - max * mid * 0.9;
+    ctx.beginPath();
+    ctx.moveTo(x, yMin);
+    ctx.lineTo(x, yMax);
+    ctx.stroke();
+  }
+}
+
+function redrawChapterMarkers() {
+  const wrap = document.getElementById('wave-wrap');
+  wrap.querySelectorAll('.chapter-marker').forEach(el => el.remove());
+  const dur = audio.duration;
+  if (!dur || !isFinite(dur)) return;
+  chapters.forEach((ch, i) => {
+    const line = document.createElement('div');
+    line.className = 'chapter-marker';
+    line.style.left = ((ch.start / dur) * 100) + '%';
+    line.style.background = COLORS[i % COLORS.length];
+    wrap.appendChild(line);
+  });
+}
+
+// ===== FILE LOAD =====
+async function loadFile(file) {
+  audioFile = file;
+  audioData = await file.arrayBuffer();
+  const url = URL.createObjectURL(file);
+  audio.src = url;
+
+  document.getElementById('drop-zone').style.display = 'none';
+  document.getElementById('editor-main').style.display = 'flex';
+  document.getElementById('editor-main').style.flexDirection = 'column';
+  document.getElementById('file-info').style.display = 'block';
+  document.getElementById('fname').textContent = file.name;
+
+  audio.addEventListener('loadedmetadata', () => {
+    const dur = audio.duration;
+    document.getElementById('fmeta').textContent = `${fmt(dur)} · ${fmtSize(file.size)}`;
+    document.getElementById('disp-dur').textContent = fmt(dur);
+    document.getElementById('trim-end').placeholder = fmt(dur, true);
+    trimStart = 0; trimEnd = dur;
+    checkExport();
+    redrawChapterMarkers();
+  }, { once: true });
+
+  // Draw waveform (may be slow for large files)
+  document.getElementById('file-info').style.display = 'block';
+  try {
+    await drawWaveform(audioData);
+  } catch {}
+}
+
+// ===== PLAYBACK =====
+audio.addEventListener('timeupdate', () => {
+  const dur = audio.duration;
+  if (!dur || !isFinite(dur)) return;
+  const t = audio.currentTime;
+  document.getElementById('disp-cur').textContent = fmt(t);
+  document.getElementById('cur-time-big').textContent = fmt(t, true);
+  document.getElementById('playhead').style.left = ((t / dur) * 100) + '%';
+
+  // Chapter preview stop
+  if (chapterPlayIdx >= 0) {
+    const ch = chapters[chapterPlayIdx];
+    if (ch.end && t >= ch.end) { audio.pause(); chapterPlayIdx = -1; }
+  }
+  // Trim end
+  if (trimEnd && t >= trimEnd) audio.pause();
+});
+
+audio.addEventListener('ended', () => { document.getElementById('btn-play-pause').textContent = '▶'; chapterPlayIdx = -1; });
+audio.addEventListener('play', () => document.getElementById('btn-play-pause').textContent = '⏸');
+audio.addEventListener('pause', () => document.getElementById('btn-play-pause').textContent = '▶');
+
+document.getElementById('btn-play-pause').addEventListener('click', () => {
+  if (!audioFile) return;
+  if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  if (audioCtx.state === 'suspended') audioCtx.resume();
+  if (audio.paused) {
+    const st = trimStart || 0;
+    if (audio.currentTime < st || (trimEnd && audio.currentTime >= trimEnd)) audio.currentTime = st;
+    audio.play();
+  } else { audio.pause(); }
+});
+
+document.getElementById('btn-back').addEventListener('click', () => { audio.currentTime = Math.max(trimStart||0, audio.currentTime - 10); });
+document.getElementById('btn-fwd').addEventListener('click', () => { audio.currentTime = Math.min(trimEnd||audio.duration, audio.currentTime + 10); });
+
+// Click waveform to seek
+document.getElementById('wave-wrap').addEventListener('click', e => {
+  if (!audio.duration || !isFinite(audio.duration)) return;
+  const rect = e.currentTarget.getBoundingClientRect();
+  const pct = (e.clientX - rect.left) / rect.width;
+  audio.currentTime = pct * audio.duration;
+});
+
+// ===== CHAPTERS =====
+document.getElementById('btn-mark').addEventListener('click', () => {
+  if (!audioFile || !isFinite(audio.currentTime)) return;
+  addChapter(audio.currentTime);
+});
+
+function addChapter(time) {
+  chapters.push({ start: time, end: null, name: '' });
+  chapters.sort((a, b) => a.start - b.start);
+  // Recalculate ends
+  for (let i = 0; i < chapters.length - 1; i++) chapters[i].end = chapters[i+1].start;
+  chapters[chapters.length-1].end = trimEnd || (audio.duration || null);
+  renderChapters();
+  redrawChapterMarkers();
+  checkExport();
+}
+
+function renderChapters() {
+  const list = document.getElementById('chapter-list');
+  list.querySelectorAll('.chapter-row').forEach(el => el.remove());
+  document.getElementById('ch-empty').style.display = chapters.length ? 'none' : '';
+  document.getElementById('ch-count').textContent = chapters.length;
+
+  chapters.forEach((ch, i) => {
+    const dur = ch.end != null ? ch.end - ch.start : null;
+    const color = COLORS[i % COLORS.length];
+    const row = document.createElement('div');
+    row.className = 'chapter-row';
+    row.innerHTML = `
+      <span class="ch-num" style="color:${color}">${i+1}</span>
+      <span class="ch-time" title="クリックでシーク">${fmt(ch.start, true)}</span>
+      <input class="ch-name" type="text" value="${ch.name}" placeholder="曲名 ${i+1}">
+      <span class="ch-dur">${dur != null ? fmt(dur) : '—'}</span>
+      <button class="ch-play" title="このチャプターを再生">▶</button>
+      <button class="ch-del" title="削除">✕</button>
+    `;
+    row.querySelector('.ch-time').addEventListener('click', () => { audio.currentTime = ch.start; });
+    row.querySelector('.ch-name').addEventListener('input', e => { ch.name = e.target.value; });
+    row.querySelector('.ch-play').addEventListener('click', () => {
+      chapterPlayIdx = i;
+      audio.currentTime = ch.start;
+      audio.play();
+    });
+    row.querySelector('.ch-del').addEventListener('click', () => {
+      chapters.splice(i, 1);
+      for (let j = 0; j < chapters.length - 1; j++) chapters[j].end = chapters[j+1].start;
+      if (chapters.length) chapters[chapters.length-1].end = trimEnd || audio.duration || null;
+      renderChapters(); redrawChapterMarkers(); checkExport();
+    });
+    list.appendChild(row);
+  });
+}
+
+document.getElementById('btn-clear-ch').addEventListener('click', () => {
+  chapters = []; renderChapters(); redrawChapterMarkers(); checkExport();
+});
+
+document.getElementById('btn-auto-name').addEventListener('click', () => {
+  const base = audioFile?.name.replace(/\.[^.]+$/, '') || 'Track';
+  chapters.forEach((ch, i) => { if (!ch.name) ch.name = `${base} - ${i+1}`; });
+  renderChapters();
+});
+
+// ===== TRIM =====
+document.getElementById('btn-apply-trim').addEventListener('click', () => {
+  const s = parseTime(document.getElementById('trim-start').value) || 0;
+  const eStr = document.getElementById('trim-end').value;
+  const e = eStr ? parseTime(eStr) : (audio.duration || null);
+  trimStart = s; trimEnd = e;
+  // Adjust chapters
+  chapters = chapters.filter(ch => ch.start >= s && ch.start < (e || Infinity));
+  if (chapters.length) chapters[chapters.length-1].end = e;
+  renderChapters(); redrawChapterMarkers();
+  toast('トリム範囲を設定しました');
+});
+
+// ===== EXPORT =====
+function checkExport() {
+  const ok = chapters.length > 0 && audioFile;
+  document.getElementById('export-btn').disabled = !ok;
+  document.getElementById('split-export-btn').disabled = !ok;
+  document.getElementById('export-btn').textContent = ok
+    ? `Music Playerに追加（${chapters.length}曲）`
+    : 'Music Playerに追加';
+}
+
+document.getElementById('export-btn').addEventListener('click', async () => {
+  if (!audioFile || !chapters.length) return;
+  document.getElementById('export-btn').disabled = true;
+  document.getElementById('export-btn').textContent = '追加中...';
+  try {
+    const fname = audioFile.name.replace(/\.[^.]+$/, '');
+    const trimmedData = (trimStart > 0 || (trimEnd && trimEnd < audio.duration))
+      ? await getTrimmedData() : audioData;
+    const n = await dbExportChapters(fname, audioFile.type, audioFile.size, trimmedData, chapters);
+    toast(`${n}曲をMusic Playerに追加しました ✓`);
+  } catch (e) {
+    toast('エラー: ' + e.message);
+  }
+  checkExport();
+});
+
+document.getElementById('split-export-btn').addEventListener('click', async () => {
+  if (!audioFile || !chapters.length || !audioBuffer) {
+    toast('波形が読み込まれていません。少し待ってから再試行してください');
+    return;
+  }
+  document.getElementById('split-export-btn').disabled = true;
+  document.getElementById('split-export-btn').textContent = '処理中...';
+  try {
+    const fname = audioFile.name.replace(/\.[^.]+$/, '');
+    const n = await dbExportSplit(chapters, audioCtx, audioBuffer, fname, audioFile.type);
+    toast(`${n}曲をWAVとして分割保存しました ✓`);
+  } catch (e) {
+    toast('エラー: ' + e.message);
+  }
+  document.getElementById('split-export-btn').disabled = false;
+  document.getElementById('split-export-btn').textContent = '分割保存';
+});
+
+async function getTrimmedData() {
+  if (!audioBuffer) return audioData;
+  const sr = audioBuffer.sampleRate;
+  const startS = Math.floor(trimStart * sr);
+  const endS = Math.floor((trimEnd || audioBuffer.duration) * sr);
+  const numSamples = endS - startS;
+  const buf = audioCtx.createBuffer(audioBuffer.numberOfChannels, numSamples, sr);
+  for (let c = 0; c < audioBuffer.numberOfChannels; c++) {
+    buf.getChannelData(c).set(audioBuffer.getChannelData(c).subarray(startS, endS));
+  }
+  return bufferToWav(buf);
+}
+
+// ===== FILE OPEN =====
+document.getElementById('btn-open').addEventListener('click', () => document.getElementById('file-input').click());
+document.getElementById('file-input').addEventListener('change', e => {
+  if (e.target.files[0]) loadFile(e.target.files[0]);
+  e.target.value = '';
+});
+
+// Drag & drop
+const dz = document.getElementById('drop-zone');
+dz.addEventListener('click', () => document.getElementById('file-input').click());
+document.addEventListener('dragover', e => { e.preventDefault(); dz.classList.add('drag-over'); });
+document.addEventListener('dragleave', () => dz.classList.remove('drag-over'));
+document.addEventListener('drop', e => {
+  e.preventDefault(); dz.classList.remove('drag-over');
+  const f = e.dataTransfer.files[0];
+  if (f) loadFile(f);
+});
+
+// Service Worker
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => {});
+</script>
+</body>
+</html>
